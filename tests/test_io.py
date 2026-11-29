@@ -1,5 +1,6 @@
 from dealscout.io import load_buyers, load_company, render_report
 from dealscout.models import Assessment, BuyerScore, Company, SubScores
+from dealscout.store import Reviewed  # rows the report renders
 
 
 def test_load_buyers_fills_missing_optional_columns(tmp_path):
@@ -33,13 +34,28 @@ def test_report_lists_buyers_in_rank_order_with_errors_last():
         evidence=["Acquired 3 telematics firms"],
         confidence="high",
     )
-    results = [
-        BuyerScore(buyer="Trimline", total=80, tier="pursue", provider="fake", assessment=good),
-        BuyerScore(buyer="Broken Co", total=0, tier="error", provider="fake", error="API down"),
+    rows = [
+        Reviewed(
+            score=BuyerScore(buyer="Trimline", total=80, tier="pursue", provider="fake", assessment=good, sources=["https://src.example"]),
+            status="approved", final_total=80, note="Strong fit",
+        ),
+        Reviewed(score=BuyerScore(buyer="Broken Co", total=0, tier="error", provider="fake", error="API down")),
     ]
-    report = render_report(company, results)
-    assert "# DealScout report: RouteWise" in report
+    report = render_report(company, rows, run_id=3)
+    assert "# DealScout report: RouteWise (run 3)" in report
     assert report.index("Trimline") < report.index("Broken Co")
-    assert "| 1 | Trimline | 80 | pursue | high |" in report
+    assert "| 1 | Trimline | 80 | 80 | pursue | approved |" in report
+    assert "| 2 | Broken Co | 0 | - | error | pending |" in report
+    assert "**Approved shortlist:** Trimline" in report
+    assert "1 of 2 buyers still need human review" in report
+    assert "> Reviewer: Strong fit" in report
+    assert "https://src.example" in report
     assert "Buys fleet software" in report
     assert "API down" in report
+
+
+def test_duplicate_buyer_names_keep_the_first_row(tmp_path):
+    path = tmp_path / "buyers.csv"
+    path.write_text("name,notes\nAtlas,first\nAtlas,second\n", encoding="utf-8")
+    buyers = load_buyers(path)
+    assert len(buyers) == 1 and buyers[0].notes == "first"

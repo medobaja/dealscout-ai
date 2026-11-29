@@ -9,3 +9,6 @@ __pycache__/
 
 # Run output
 out/
+
+# Local review database
+dealscout.db

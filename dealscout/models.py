@@ -22,6 +22,7 @@ class Buyer(BaseModel):
     name: str
     website: str = ""
     notes: str = ""
+    sources: list[str] = []
 
 
 class SubScores(BaseModel):
@@ -59,3 +60,4 @@ class BuyerScore(BaseModel):
     provider: str
     assessment: Assessment | None = None
     error: str | None = None
+    sources: list[str] = []
