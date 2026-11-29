@@ -1,3 +1,5 @@
+import threading
+
 import pytest
 from pydantic import ValidationError
 
@@ -88,6 +90,19 @@ def test_buyers_are_ranked_best_first():
     llm = FakeLLM({"Low": assessment(5, 5, 5, 5), "High": assessment(40, 25, 20, 15), "Mid": assessment(20, 10, 10, 5)})
     results = score_all(llm, COMPANY, [Buyer(name="Low"), Buyer(name="High"), Buyer(name="Mid")])
     assert [r.buyer for r in results] == ["High", "Mid", "Low"]
+
+
+def test_buyers_are_scored_at_the_same_time():
+    barrier = threading.Barrier(2, timeout=5)  # only passes if both calls are in flight together
+
+    class ConcurrentLLM(FakeLLM):
+        def assess(self, system, prompt):
+            barrier.wait()
+            return super().assess(system, prompt)
+
+    llm = ConcurrentLLM({"A": assessment(), "B": assessment(5, 5, 5, 5)})
+    results = score_all(llm, COMPANY, [Buyer(name="A"), Buyer(name="B")], workers=2)
+    assert [r.buyer for r in results] == ["A", "B"]
 
 
 def test_one_failing_buyer_does_not_stop_the_batch():

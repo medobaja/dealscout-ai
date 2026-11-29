@@ -56,13 +56,19 @@ class Reviewed(BaseModel):
         return tier_for(self.effective_total)
 
 
+def shortlist(rows: list[Reviewed]) -> list[str]:
+    """Buyers a human signed off on (approved or edited) that still land in the pursue tier."""
+    return [r.score.buyer for r in rows if r.status in ("approved", "edited") and r.effective_tier == "pursue"]
+
+
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
 class Store:
     def __init__(self, path: str | Path = "dealscout.db"):
-        self.db = sqlite3.connect(path)
+        # check_same_thread=False: the web app serves each page from its own thread; writes are tiny and serialized by SQLite.
+        self.db = sqlite3.connect(path, check_same_thread=False)
         self.db.executescript(SCHEMA)
 
     def save_run(self, company: Company, results: list[BuyerScore]) -> int:

@@ -1,7 +1,7 @@
 import httpx
 
 from dealscout.models import Buyer
-from dealscout.research import Researcher
+from dealscout.research import Researcher, research_all
 
 SEARCH = {"query": {"search": [{"title": "Aramex"}]}}
 SUMMARY = {
@@ -41,7 +41,18 @@ def test_research_adds_wikipedia_and_news_with_sources():
     assert "Emirati logistics company" in buyer.notes
     assert "News 2026-07-15: Aramex buys Irish courier - Gulf Business" in buyer.notes
     assert "News undated: Aramex opens Saudi hub - Arab News" in buyer.notes
-    assert buyer.sources == ["https://en.wikipedia.org/wiki/Aramex", "https://news.example/1", "https://news.example/2"]
+    assert [s.url for s in buyer.sources] == ["https://en.wikipedia.org/wiki/Aramex", "https://news.example/1", "https://news.example/2"]
+    assert [s.title for s in buyer.sources] == [
+        "Wikipedia: Aramex",
+        "2026-07-15 · Aramex buys Irish courier - Gulf Business",
+        "undated · Aramex opens Saudi hub - Arab News",
+    ]
+
+
+def test_research_all_keeps_the_buyer_order():
+    r, _ = researcher()
+    buyers = research_all(r, [Buyer(name="Aramex"), Buyer(name="Aramex Two")], workers=2)
+    assert [b.name for b in buyers] == ["Aramex", "Aramex Two"]
 
 
 def test_news_query_quotes_the_buyer_name():

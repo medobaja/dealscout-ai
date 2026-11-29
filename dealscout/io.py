@@ -5,7 +5,7 @@ from pathlib import Path
 
 from .models import Buyer, Company
 from .scorer import MAYBE_AT, PURSUE_AT
-from .store import Reviewed
+from .store import Reviewed, shortlist
 
 
 def load_company(path: str | Path) -> Company:
@@ -26,7 +26,7 @@ def load_buyers(path: str | Path) -> list[Buyer]:
 
 def render_report(company: Company, rows: list[Reviewed], run_id: int | None = None) -> str:
     provider = rows[0].score.provider if rows else "-"
-    shortlist = [r.score.buyer for r in rows if r.status in ("approved", "edited") and r.effective_tier == "pursue"]
+    approved = shortlist(rows)
     pending = sum(r.status == "pending" for r in rows)
     title = f"# DealScout report: {company.name}" + (f" (run {run_id})" if run_id else "")
     out = [
@@ -34,7 +34,7 @@ def render_report(company: Company, rows: list[Reviewed], run_id: int | None = N
         "",
         f"{len(rows)} buyers scored with `{provider}`. Pursue {PURSUE_AT}+ · Maybe {MAYBE_AT}-{PURSUE_AT - 1} · Skip below {MAYBE_AT}.",
         "",
-        f"**Approved shortlist:** {', '.join(shortlist) if shortlist else 'none yet'}",
+        f"**Approved shortlist:** {', '.join(approved) if approved else 'none yet'}",
         "",
         f"{pending} of {len(rows)} buyers still need human review.",
         "",
@@ -62,5 +62,5 @@ def render_report(company: Company, rows: list[Reviewed], run_id: int | None = N
                 if items:
                     out += ["", f"**{heading}**"] + [f"- {item}" for item in items]
         if s.sources:
-            out += ["", "**Sources**"] + [f"- {url}" for url in s.sources[:8]]
+            out += ["", "**Sources**"] + [f"- [{src.title}]({src.url})" for src in s.sources[:8]]
     return "\n".join(out) + "\n"

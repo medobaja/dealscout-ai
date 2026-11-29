@@ -14,8 +14,7 @@ from dotenv import load_dotenv
 
 from .io import load_buyers, load_company, render_report
 from .llm import LLMError, make_llm
-from .research import Researcher
-from .scorer import score_all
+from .pipeline import run_pipeline
 from .store import ReviewError, Store
 
 
@@ -23,13 +22,9 @@ def _run(args, store: Store) -> int:
     company = load_company(args.company)
     buyers = load_buyers(args.buyers)
     llm = make_llm(args.provider)
-    if args.research:
-        researcher = Researcher()
-        print(f"Researching {len(buyers)} buyers on the web...")
-        buyers = [researcher.research(b) for b in buyers]
-    print(f"Scoring {len(buyers)} buyers for {company.name} with {llm.name}...")
-    results = score_all(llm, company, buyers)
-    run_id = store.save_run(company, results)
+    steps = "Researching and scoring" if args.research else "Scoring"
+    print(f"{steps} {len(buyers)} buyers for {company.name} with {llm.name}...")
+    run_id, results = run_pipeline(company, buyers, llm, store, research=args.research)
     for rank, r in enumerate(results, 1):
         print(f"{rank:>2}. {r.buyer:<34} {r.total:>3}  {r.tier}")
     print(f"Saved as run {run_id}. Review with: dealscout review {run_id} \"<buyer>\" approve|edit|reject")

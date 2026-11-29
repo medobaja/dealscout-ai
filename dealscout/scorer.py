@@ -1,5 +1,6 @@
 """Turns a company + buyers into ranked BuyerScores. The LLM judges; this code does the arithmetic."""
 
+from concurrent.futures import ThreadPoolExecutor
 from typing import Protocol
 
 from .llm import LLMError
@@ -66,13 +67,15 @@ def score_buyer(llm: LLM, company: Company, buyer: Buyer) -> BuyerScore:
     )
 
 
-def score_all(llm: LLM, company: Company, buyers: list[Buyer]) -> list[BuyerScore]:
-    results = []
-    for buyer in buyers:
+def score_all(llm: LLM, company: Company, buyers: list[Buyer], workers: int = 4) -> list[BuyerScore]:
+    """Score buyers in parallel (LLM calls are slow, not CPU-bound), best first."""
+
+    def one(buyer: Buyer) -> BuyerScore:
         try:
-            results.append(score_buyer(llm, company, buyer))
+            return score_buyer(llm, company, buyer)
         except LLMError as exc:  # one failed buyer must not sink the whole batch
-            results.append(
-                BuyerScore(buyer=buyer.name, total=0, tier="error", provider=llm.name, error=str(exc), sources=buyer.sources)
-            )
+            return BuyerScore(buyer=buyer.name, total=0, tier="error", provider=llm.name, error=str(exc), sources=buyer.sources)
+
+    with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
+        results = list(pool.map(one, buyers))
     return sorted(results, key=lambda r: r.total, reverse=True)

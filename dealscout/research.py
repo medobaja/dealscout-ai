@@ -4,12 +4,13 @@ Each source is optional: if one fails, the notes say so and the other still coun
 """
 
 import xml.etree.ElementTree as ET
+from concurrent.futures import ThreadPoolExecutor
 from email.utils import parsedate_to_datetime
 from urllib.parse import quote
 
 import httpx
 
-from .models import Buyer
+from .models import Buyer, Source
 
 HEADERS = {"User-Agent": "DealScoutAI/0.1 (portfolio project; https://github.com/medobaja)"}
 WIKI_API = "https://en.wikipedia.org/w/api.php"
@@ -49,7 +50,8 @@ class Researcher:
         summary.raise_for_status()
         page = summary.json()
         url = page.get("content_urls", {}).get("desktop", {}).get("page") or f"https://en.wikipedia.org/wiki/{quote(title.replace(' ', '_'))}"
-        return [f"Wikipedia, {title} ({page.get('description') or 'no description'}): {page.get('extract', '')}"], [url]
+        line = f"Wikipedia, {title} ({page.get('description') or 'no description'}): {page.get('extract', '')}"
+        return [line], [Source(title=f"Wikipedia: {title}", url=url)]
 
     def _news(self, name: str) -> tuple[list[str], list[str]]:
         response = self.http.get(NEWS_RSS, params={"q": f'"{name}" ({NEWS_TERMS})', "hl": "en-US", "gl": "US", "ceid": "US:en"})
@@ -60,6 +62,13 @@ class Researcher:
                 date = parsedate_to_datetime(item.findtext("pubDate", "")).date().isoformat()
             except (TypeError, ValueError):
                 date = "undated"
-            lines.append(f"News {date}: {item.findtext('title', '').strip()}")
-            sources.append(item.findtext("link", "").strip())
+            title = item.findtext("title", "").strip()
+            lines.append(f"News {date}: {title}")
+            sources.append(Source(title=f"{date} · {title}", url=item.findtext("link", "").strip()))
         return lines, sources
+
+
+def research_all(researcher: Researcher, buyers: list[Buyer], workers: int = 4) -> list[Buyer]:
+    """Research several buyers at once, keeping their order."""
+    with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
+        return list(pool.map(researcher.research, buyers))

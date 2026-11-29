@@ -2,7 +2,19 @@
 
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
+
+
+class Source(BaseModel):
+    """Where a research fact came from."""
+
+    title: str
+    url: str
+
+    @model_validator(mode="before")
+    @classmethod
+    def _from_bare_url(cls, value):  # runs saved before titles existed stored plain URLs
+        return {"title": value, "url": value} if isinstance(value, str) else value
 
 
 class Company(BaseModel):
@@ -22,7 +34,7 @@ class Buyer(BaseModel):
     name: str
     website: str = ""
     notes: str = ""
-    sources: list[str] = []
+    sources: list["Source"] = []
 
 
 class SubScores(BaseModel):
@@ -60,4 +72,4 @@ class BuyerScore(BaseModel):
     provider: str
     assessment: Assessment | None = None
     error: str | None = None
-    sources: list[str] = []
+    sources: list[Source] = []

@@ -31,7 +31,7 @@ def test_saved_runs_load_back_pending_and_in_order(store):
     rows = store.results(store.run_id)
     assert [r.score.buyer for r in rows] == ["Trimline", "Gulf", "Broken"]
     assert all(r.status == "pending" for r in rows)
-    assert rows[0].score.sources == ["https://Trimline.example"]
+    assert [s.url for s in rows[0].score.sources] == ["https://Trimline.example"]  # a bare URL still loads
     assert store.company(store.run_id).name == "RouteWise"
     assert store.latest_run_id() == store.run_id
 
