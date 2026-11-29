@@ -1,0 +1,27 @@
+[project]
+name = "dealscout-ai"
+version = "0.1.0"
+description = "AI agent that researches and scores potential buyers for a company, with a human in the loop."
+requires-python = ">=3.11"
+dependencies = [
+    "anthropic>=1.0",
+    "httpx>=0.27",
+    "pydantic>=2.7",
+    "python-dotenv>=1.0",
+]
+
+[project.scripts]
+dealscout = "dealscout.cli:main"
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["dealscout"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
