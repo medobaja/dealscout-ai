@@ -115,6 +115,45 @@ To use Claude instead of Gemini, set `ANTHROPIC_API_KEY` and add `--provider cla
 
 For Slack alerts, set `DEALSCOUT_WEBHOOK_URL` to a Slack incoming-webhook URL.
 
+## Use it from Claude (MCP)
+
+DealScout ships an [MCP](https://modelcontextprotocol.io) server, so Claude Desktop, Claude Code or any MCP client can run it. You can ask "Which buyers are still waiting for review?" or "Score these five buyers for my company", and Claude calls DealScout's tools.
+
+| Tool | Kind | What it does |
+|---|---|---|
+| `dealscout_list_runs` | read | Saved runs and how many buyers wait for review |
+| `dealscout_get_run` | read | Ranking, shortlist and review queue of a run |
+| `dealscout_get_buyer` | read | Sub-scores, reasons, risks, evidence and sources |
+| `dealscout_research_buyer` | read, web | Wikipedia + Google News facts about a company, saves nothing |
+| `dealscout_score_buyers` | write | Research and score buyers, save a new run |
+| `dealscout_review_buyer` | write | Record the user's decision (approve, edit, reject) |
+
+It also provides:
+
+- a `dealscout://runs/{id}/report` resource with the Markdown report
+- a `dealscout_review_session` prompt that walks the user through pending buyers one at a time
+
+Read tools are annotated read-only. The review tool records a decision only when the user gives one, with the same rules as the review screen.
+
+**Claude Code:**
+
+```bash
+claude mcp add dealscout -- uv run --directory /path/to/dealscout-ai dealscout-mcp
+```
+
+**Claude Desktop** (`claude_desktop_config.json`):
+
+```json
+{
+  "mcpServers": {
+    "dealscout": {
+      "command": "uv",
+      "args": ["run", "--directory", "/path/to/dealscout-ai", "dealscout-mcp"]
+    }
+  }
+}
+```
+
 ## Project layout
 
 ```
@@ -128,14 +167,16 @@ dealscout/
 ├── evals.py      golden-set accuracy and consistency
 ├── notify.py     Slack-compatible webhook summary
 ├── io.py         CSV/JSON input and the Markdown report
-└── cli.py        run, review, report, runs, eval
+├── cli.py        run, review, report, runs, eval
+├── mcp_server.py MCP server: 6 tools, a report resource, a review prompt
+└── ui.py         HTML and CSS for the review screen (all text escaped)
 app.py            Streamlit review screen
 evals/golden.csv  8 buyers with expected tiers
 ```
 
 ## Tests
 
-53 tests, no network or API keys needed (`uv run pytest`). They cover:
+66 tests, no network or API keys needed (`uv run pytest`). They cover:
 
 - scoring
 - tier boundaries
