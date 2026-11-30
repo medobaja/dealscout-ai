@@ -12,6 +12,7 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
+from .evals import load_cases, render_eval, run_eval
 from .io import load_buyers, load_company, render_report
 from .llm import LLMError, make_llm
 from .pipeline import run_pipeline
@@ -49,6 +50,18 @@ def _report(args, store: Store) -> int:
     return 0
 
 
+def _eval(args, store: Store) -> int:
+    llm = make_llm(args.provider)
+    cases = load_cases(args.cases)
+    print(f"Scoring {len(cases)} golden buyers {args.repeat} times with {llm.name}...")
+    report = run_eval(llm, load_company(args.company), cases, repeats=args.repeat)
+    text = render_eval(report, llm.name, args.repeat)
+    Path(args.out).parent.mkdir(parents=True, exist_ok=True)
+    Path(args.out).write_text(text, encoding="utf-8")
+    print(text)
+    return 0
+
+
 def _runs(args, store: Store) -> int:
     for run_id, created, name, buyers, pending in store.runs():
         print(f"run {run_id}  {created}  {name}: {buyers} buyers, {pending} waiting for review")
@@ -57,6 +70,8 @@ def _runs(args, store: Store) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     load_dotenv()
+    if hasattr(sys.stdout, "reconfigure"):  # Windows consoles default to cp1252, which cannot print ✅
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     parser = argparse.ArgumentParser(prog="dealscout", description="Research and score potential buyers, then review them.")
     parser.add_argument("--db", default="dealscout.db", help="SQLite file (default: dealscout.db)")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -84,8 +99,16 @@ def main(argv: list[str] | None = None) -> int:
     runs = sub.add_parser("runs", help="list saved runs")
     runs.set_defaults(handler=_runs)
 
+    ev = sub.add_parser("eval", help="measure scoring quality on the golden set")
+    ev.add_argument("--cases", default="evals/golden.csv")
+    ev.add_argument("--company", default="examples/company.json")
+    ev.add_argument("--repeat", type=int, default=3, help="runs per buyer, to measure consistency (default 3)")
+    ev.add_argument("--provider", choices=["gemini", "claude"])
+    ev.add_argument("--out", default="evals/results.md")
+    ev.set_defaults(handler=_eval)
+
     # --db also works after the subcommand
-    for p in (run, review, report, runs):
+    for p in (run, review, report, runs, ev):
         p.add_argument("--db", default=argparse.SUPPRESS)
 
     args = parser.parse_args(argv)

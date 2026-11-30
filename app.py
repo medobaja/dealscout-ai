@@ -140,7 +140,7 @@ st.dataframe(
         {
             "Buyer": r.score.buyer,
             "AI score": r.score.total,
-            "Final": r.final_total,
+            "Final": "—" if r.final_total is None else str(r.final_total),
             "Tier": f"{BADGE.get(r.effective_tier, '')} {r.effective_tier}",
             "Review": r.status,
         }
