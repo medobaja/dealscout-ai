@@ -55,6 +55,11 @@ Code then adds the sub-scores and assigns the tier: **pursue** (70+), **maybe** 
   - An edit needs a reason.
   - A buyer that could not be scored cannot be approved.
 - **Prompt-injection defense.** Research notes are fenced as data and the model is told to ignore instructions inside them. The eval set includes a buyer whose notes try to demand a perfect score.
+- **A review desk, not a dashboard.**
+  - Each buyer's score is drawn as one bar split into the four weighted criteria, so you see why it ranks where it does at a glance.
+  - The review queue shows only the buyers still waiting for a decision, and every action answers with a short confirmation.
+  - On first load the bars fill and the figures count up once, in a single pass. Reduced-motion settings are respected.
+  - All text from the model or the web is escaped before it is shown.
 - **Provider-agnostic.** It runs on Gemini or Claude, one setting away.
 - **$0 to run.**
   - Research uses Wikipedia and Google News: no API keys.
