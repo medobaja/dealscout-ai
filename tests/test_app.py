@@ -27,20 +27,27 @@ def test_app_shows_the_run_and_records_an_approval(tmp_path, monkeypatch):
 
     at = AppTest.from_file(APP, default_timeout=30).run()
     assert not at.exception
-    assert "RouteWise" in at.header[0].value
+    assert at.title[0].value == "RouteWise"
 
-    at.button(key=f"approve-{run_id}-Trimline").click().run()
+    at.button(key=f"queue-approve-{run_id}-Trimline").click().run()
     assert not at.exception
     assert store.results(run_id)[0].status == "approved"
-    assert "Approved shortlist: Trimline" in at.success[0].value
+    assert at.toast[0].value == "Trimline approved"
 
 
-def test_app_rejects_an_edit_without_a_note(tmp_path, monkeypatch):
+def test_app_rejects_a_new_score_without_a_reason(tmp_path, monkeypatch):
     store, run_id = saved_run(tmp_path / "app.db")
     monkeypatch.setenv("DEALSCOUT_DB", str(tmp_path / "app.db"))
 
     at = AppTest.from_file(APP, default_timeout=30).run()
-    at.number_input[0].set_value(50)
-    at.button[2].click().run()  # the edit form's submit button
+    at.slider(key=f"queue-slider-{run_id}-Trimline").set_value(50)
+    at.button(key=f"queue-save-{run_id}-Trimline").click().run()
     assert "needs a note" in at.error[0].value
     assert store.results(run_id)[0].status == "pending"
+
+
+def test_app_with_no_runs_explains_how_to_start(tmp_path, monkeypatch):
+    monkeypatch.setenv("DEALSCOUT_DB", str(tmp_path / "empty.db"))
+    at = AppTest.from_file(APP, default_timeout=30).run()
+    assert not at.exception
+    assert at.title[0].value == "DealScout"

@@ -1,0 +1,26 @@
+[server]
+headless = true
+
+[browser]
+gatherUsageStats = false
+
+[client]
+toolbarMode = "minimal"
+
+[theme]
+base = "light"
+primaryColor = "#1F6F5C"
+backgroundColor = "#F5F7F4"
+secondaryBackgroundColor = "#E8EDE8"
+textColor = "#14213D"
+borderColor = "#D5DDD5"
+font = "IBM Plex Sans:https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&display=swap"
+headingFont = "Newsreader:https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,500;6..72,600&display=swap"
+baseRadius = "6px"
+
+[theme.sidebar]
+backgroundColor = "#14213D"
+secondaryBackgroundColor = "#1E2D4F"
+textColor = "#E8EDE8"
+primaryColor = "#7FC4AE"
+borderColor = "#2B3B5E"

@@ -1,27 +1,35 @@
-"""DealScout review screen: start a run, then approve, edit or reject every buyer.
+"""DealScout review desk: start a run, read the ranking, then approve, reject or re-score every buyer.
 
 Run it with:  uv run streamlit run app.py
 """
 
 import os
 import tempfile
+from html import escape
 from pathlib import Path
 
 import streamlit as st
 from dotenv import load_dotenv
 
+from dealscout import ui
 from dealscout.io import load_buyers, load_company, render_report
 from dealscout.llm import LLMError, make_llm
 from dealscout.models import Company
 from dealscout.notify import notify, summary
 from dealscout.pipeline import run_pipeline
-from dealscout.store import ReviewError, Reviewed, Store, shortlist
+from dealscout.store import ReviewError, Reviewed, Store
+
+APP_CSS = """<style>
+.lede { color: #5B6578; margin: -.4rem 0 .4rem; max-width: 72ch; }
+.brand b { display: block; font-family: 'Newsreader', serif; font-size: 1.7rem; font-weight: 600; color: #E8EDE8; }
+.brand span { display: block; font-size: .85rem; color: #A9B4C8; margin-top: .1rem; }
+.empty-state { padding: 2rem 0; color: #5B6578; max-width: 60ch; }
+</style>"""
+EXAMPLES = Path(__file__).parent / "examples"
 
 load_dotenv()
-st.set_page_config(page_title="DealScout AI", page_icon="🔎", layout="wide")
-
-EXAMPLES = Path(__file__).parent / "examples"
-BADGE = {"pursue": "🟢", "maybe": "🟡", "skip": "⚪", "rejected": "🔴", "error": "⚠️"}
+st.set_page_config(page_title="DealScout", page_icon="🔎", layout="wide")
+st.markdown(ui.CSS + APP_CSS, unsafe_allow_html=True)  # page-wide CSS; trusted, written by us
 
 
 @st.cache_resource
@@ -30,6 +38,17 @@ def get_store(path: str) -> Store:
 
 
 store = get_store(os.getenv("DEALSCOUT_DB", "dealscout.db"))
+
+
+def html(markup: str) -> None:
+    """Render trusted markup from dealscout.ui. Bars and figures animate only on the first render of a run."""
+    animate = "ds-anim" if st.session_state.get("animate", True) else ""
+    st.html(f'<div class="{animate}">{markup}</div>')
+
+
+def flash(message: str, icon: str) -> None:
+    """Queue a toast that survives the rerun after an action."""
+    st.session_state.flash = (message, icon)
 
 
 def start_run(company_file, buyers_file, research: bool) -> None:
@@ -46,128 +65,122 @@ def start_run(company_file, buyers_file, research: bool) -> None:
     except LLMError as exc:
         st.error(str(exc))
         return
-    steps = "Researching and scoring" if research else "Scoring"
-    with st.spinner(f"{steps} {len(buyers)} buyers for {company.name}..."):
-        run_id, _ = run_pipeline(company, buyers, llm, store, research=research)
+    with st.status(f"Running DealScout for {company.name}", expanded=True) as status:
+        run_id, results = run_pipeline(company, buyers, llm, store, research=research, progress=st.write)
+        failed = sum(r.tier == "error" for r in results)
+        status.update(label=f"Run {run_id} is ready" + (f", {failed} buyers could not be scored" if failed else ""), state="complete")
     st.session_state.run_id = run_id
+    st.session_state.animate = True
+    flash(f"Run {run_id} is ready", "🔎")
     st.rerun()
 
 
-def review(run_id: int, buyer: str, action: str, score: int | None = None, note: str = "") -> None:
+def decide(run_id: int, buyer: str, action: str, score: int | None = None, note: str = "") -> None:
     try:
         store.review(run_id, buyer, action, score=score, note=note)
     except ReviewError as exc:
         st.error(str(exc))
         return
+    messages = {"approve": (f"{buyer} approved", "✅"), "reject": (f"{buyer} rejected", "🚫"), "edit": (f"{buyer} score set to {score}", "✏️")}
+    flash(*messages[action])
     st.rerun()
 
 
-def buyer_panel(run_id: int, r: Reviewed) -> None:
-    s = r.score
-    details, decision = st.columns([3, 2], gap="large")
-    with details:
-        if s.assessment is None:
-            st.warning(f"Could not score this buyer: {s.error}")
-        else:
-            sub = s.assessment.sub_scores
-            cols = st.columns(4)
-            cols[0].metric("Strategic fit", f"{sub.strategic_fit}/40")
-            cols[1].metric("Money", f"{sub.financial_capacity}/25")
-            cols[2].metric("Appetite", f"{sub.acquisition_appetite}/20")
-            cols[3].metric("Timing", f"{sub.timing_signals}/15")
-            st.caption(f"AI confidence: {s.assessment.confidence} · model: {s.provider}")
-            for heading, items in [("Why", s.assessment.reasons), ("Risks", s.assessment.risks), ("Evidence", s.assessment.evidence)]:
-                if items:
-                    st.markdown(f"**{heading}**\n" + "\n".join(f"- {item}" for item in items))
-        if s.sources:
-            st.markdown("**Sources**\n" + "\n".join(f"- [{src.title}]({src.url})" for src in s.sources[:8]))
-    with decision:
-        st.markdown("**Your review**")
-        if r.status != "pending":
-            st.info(f"{r.status.capitalize()}" + (f": {r.note}" if r.note else ""))
-        approve, reject = st.columns(2)
-        if approve.button("✅ Approve", key=f"approve-{run_id}-{s.buyer}", disabled=s.tier == "error", use_container_width=True):
-            review(run_id, s.buyer, "approve")
-        if reject.button("❌ Reject", key=f"reject-{run_id}-{s.buyer}", use_container_width=True):
-            review(run_id, s.buyer, "reject")
-        with st.form(key=f"edit-{run_id}-{s.buyer}", border=True):
-            score = st.number_input("Your score", min_value=0, max_value=100, value=r.effective_total)
-            note = st.text_input("Why? (required for an edit)")
-            if st.form_submit_button("✏️ Save edit", use_container_width=True):
-                review(run_id, s.buyer, "edit", score=int(score), note=note)
+def buyer_card(run_id: int, r: Reviewed, where: str) -> None:
+    """One buyer: score breakdown, reasons and sources on the left, the decision on the right."""
+    buyer = r.score.buyer
+    key = f"{run_id}-{buyer}"
+    with st.container(border=where == "queue"):
+        html(ui.buyer_header(r))
+        details, decision = st.columns([3, 2], gap="large")
+        with details:
+            html(ui.buyer_details(r))
+        with decision:
+            st.markdown("**Your decision**")
+            approve, reject = st.columns(2)
+            if approve.button("Approve", key=f"{where}-approve-{key}", type="primary", disabled=r.score.tier == "error", width="stretch"):
+                decide(run_id, buyer, "approve")
+            if reject.button("Reject", key=f"{where}-reject-{key}", width="stretch"):
+                decide(run_id, buyer, "reject")
+            with st.form(key=f"{where}-edit-{key}", border=False):
+                score = st.slider("Or set your own score", 0, 100, value=r.effective_total, key=f"{where}-slider-{key}")
+                note = st.text_input("Reason", placeholder="Why you changed it (required)", key=f"{where}-note-{key}")
+                if st.form_submit_button("Save new score", key=f"{where}-save-{key}", width="stretch"):
+                    decide(run_id, buyer, "edit", score=score, note=note)
 
 
-# ---------- sidebar: new run + pick a run ----------
+# ---------- toasts from the last action ----------
+if "flash" in st.session_state:
+    message, icon = st.session_state.pop("flash")
+    st.toast(message, icon=icon)
+
+# ---------- sidebar: open a run or start one ----------
 runs = store.runs()
+run_id = None
 with st.sidebar:
-    st.title("🔎 DealScout AI")
-    st.caption("Researches potential buyers, scores them with an LLM, and keeps a human in the loop.")
-    with st.expander("➕ New run", expanded=not runs):
-        company_file = st.file_uploader("Company (JSON)", type="json")
-        buyers_file = st.file_uploader("Buyers (CSV: name, website, notes)", type="csv")
-        st.caption("Leave both empty to try the example: a fleet-software company and 5 real buyers.")
-        research = st.checkbox("Research buyers on the web (Wikipedia + Google News)", value=True)
-        if st.button("Run DealScout", type="primary", use_container_width=True):
-            start_run(company_file, buyers_file, research)
+    st.html('<div class="brand"><b>DealScout</b><span>Buyer research, scored by AI and decided by you</span></div>')
     if runs:
         ids = [r[0] for r in runs]
-        labels = {r[0]: f"Run {r[0]} · {r[2]} · {r[4]} to review" for r in runs}
+        labels = {r[0]: f"Run {r[0]}: {r[2]}, {r[4]} to review" for r in runs}
         current = st.session_state.get("run_id", ids[0])
-        run_id = st.selectbox("Saved runs", ids, index=ids.index(current) if current in ids else 0, format_func=labels.get)
+        run_id = st.selectbox("Open a run", ids, index=ids.index(current) if current in ids else 0, format_func=labels.get)
+        if st.session_state.get("shown_run") != run_id:  # switching runs replays the opening animation
+            st.session_state.animate = True
+            st.session_state.shown_run = run_id
+    st.divider()
+    with st.expander("Start a new run", expanded=not runs):
+        company_file = st.file_uploader("Company for sale (JSON)", type="json")
+        buyers_file = st.file_uploader("Buyers (CSV with name, website, notes)", type="csv")
+        st.caption("Leave both empty to try the example: a fleet-software company and five real buyers.")
+        research = st.checkbox("Search the web for each buyer", value=True)
+        if st.button("Run DealScout", type="primary", width="stretch"):
+            start_run(company_file, buyers_file, research)
 
-if not runs:
-    st.info("No runs yet. Open **New run** in the sidebar and press **Run DealScout**.")
+if run_id is None:
+    st.title("DealScout")
+    st.html(
+        '<div class="empty-state"><p>DealScout researches the companies that might buy a business, scores each one, '
+        "and waits for your decision before anything goes on the shortlist.</p>"
+        "<p>Open <b>Start a new run</b> in the sidebar and press <b>Run DealScout</b> to try it with the example.</p></div>"
+    )
     st.stop()
 
 # ---------- main: one run ----------
 company = store.company(run_id)
 rows = store.results(run_id)
-approved = shortlist(rows)
-pending = sum(r.status == "pending" for r in rows)
+pending = [r for r in rows if r.status == "pending"]
+provider = rows[0].score.provider if rows else "-"
 
-st.header(f"{company.name}: buyer shortlist")
-st.caption(" · ".join(filter(None, [f"Run {run_id}", company.industry, company.region])))
-m = st.columns(4)
-m[0].metric("Buyers scored", len(rows))
-m[1].metric("Waiting for review", pending)
-m[2].metric("Approved shortlist", len(approved))
-m[3].metric("Best final score", max((r.effective_total for r in rows), default=0))
-if approved:
-    st.success("Approved shortlist: " + ", ".join(approved))
+st.title(company.name)
+context = ", ".join(filter(None, [company.industry, company.region]))
+html(f'<p class="lede">{escape(context)}. Run {run_id}, scored with {escape(provider)}.</p>{ui.overview(rows)}{ui.shortlist_line(rows)}')
 
-st.dataframe(
-    [
-        {
-            "Buyer": r.score.buyer,
-            "AI score": r.score.total,
-            "Final": "—" if r.final_total is None else str(r.final_total),
-            "Tier": f"{BADGE.get(r.effective_tier, '')} {r.effective_tier}",
-            "Review": r.status,
-        }
-        for r in rows
-    ],
-    hide_index=True,
-    use_container_width=True,
-)
+st.subheader("Ranking")
+html(ui.leaderboard(rows))
 
-for r in rows:
-    title = f"{BADGE.get(r.effective_tier, '')} {r.score.buyer} · {r.effective_total}/100 · {r.effective_tier} · {r.status}"
-    with st.expander(title, expanded=r.status == "pending"):
-        buyer_panel(run_id, r)
+queue_tab, all_tab, report_tab = st.tabs([f"Review queue ({len(pending)})", "All buyers", "Report"])
+with queue_tab:
+    if not pending:
+        st.html('<p class="empty-state">Every buyer has a decision. Download the report, or start a new run from the sidebar.</p>')
+    for r in pending:
+        buyer_card(run_id, r, "queue")
+with all_tab:
+    for rank, r in enumerate(rows, 1):
+        title = f"{rank}. {r.score.buyer}: {r.effective_total}/100, {ui.TIER_LABEL[r.effective_tier]}, {ui.STATUS_LABEL[r.status]}"
+        with st.expander(title):
+            buyer_card(run_id, r, "all")
+with report_tab:
+    markdown = render_report(company, rows, run_id)
+    left, right = st.columns(2)
+    left.download_button("Download report", markdown, file_name=f"dealscout-run-{run_id}.md", type="primary", width="stretch")
+    if os.getenv("DEALSCOUT_WEBHOOK_URL"):
+        if right.button("Send summary to Slack", width="stretch"):
+            sent = notify(summary(company.name, run_id, rows))
+            flash("Summary sent to Slack" if sent else "Slack did not accept the summary. Check DEALSCOUT_WEBHOOK_URL.", "📣" if sent else "⚠️")
+            st.rerun()
+    else:
+        right.caption("Set DEALSCOUT_WEBHOOK_URL in .env to send summaries to Slack.")
+    with st.container(border=True, height=560):
+        st.markdown(markdown)
 
-st.divider()
-left, right = st.columns(2)
-left.download_button(
-    "⬇️ Download report (Markdown)",
-    render_report(company, rows, run_id),
-    file_name=f"dealscout-run-{run_id}.md",
-    use_container_width=True,
-)
-if os.getenv("DEALSCOUT_WEBHOOK_URL"):
-    if right.button("📣 Send summary to Slack", use_container_width=True):
-        if notify(summary(company.name, run_id, rows)):
-            right.success("Sent.")
-        else:
-            right.error("The webhook did not accept the message.")
-else:
-    right.caption("Set DEALSCOUT_WEBHOOK_URL to send summaries to Slack.")
+st.session_state.animate = False  # later reruns (after a decision) stay still; the toast shows what changed
