@@ -3,6 +3,7 @@
 Run it with:  uv run streamlit run app.py
 """
 
+import base64
 import os
 import tempfile
 from html import escape
@@ -21,14 +22,19 @@ from dealscout.store import ReviewError, Reviewed, Store
 
 APP_CSS = """<style>
 .lede { color: #5B6578; margin: -.4rem 0 .4rem; max-width: 72ch; }
+.brand { display: flex; align-items: center; gap: .75rem; }
+.brand img { display: block; width: 44px; height: 44px; flex: none; }
 .brand b { display: block; font-family: 'Newsreader', serif; font-size: 1.7rem; font-weight: 600; color: #E8EDE8; }
-.brand span { display: block; font-size: .85rem; color: #A9B4C8; margin-top: .1rem; }
+.brand div span { display: block; font-size: .85rem; color: #A9B4C8; margin-top: .1rem; }
 .empty-state { padding: 2rem 0; color: #5B6578; max-width: 60ch; }
 </style>"""
 EXAMPLES = Path(__file__).parent / "examples"
+BRAND = Path(__file__).parent / "docs" / "brand"
+# st.html strips inline <svg>, so the sidebar symbol goes in as an image
+SYMBOL = "data:image/svg+xml;base64," + base64.b64encode((BRAND / "symbol-on-dark.svg").read_bytes()).decode()
 
 load_dotenv()
-st.set_page_config(page_title="DealScout", page_icon="🔎", layout="wide")
+st.set_page_config(page_title="DealScout", page_icon=str(BRAND / "favicon.svg"), layout="wide")
 st.markdown(ui.CSS + APP_CSS, unsafe_allow_html=True)  # page-wide CSS; trusted, written by us
 
 
@@ -118,7 +124,8 @@ if "flash" in st.session_state:
 runs = store.runs()
 run_id = None
 with st.sidebar:
-    st.html('<div class="brand"><b>DealScout</b><span>Buyer research, scored by AI and decided by you</span></div>')
+    st.html(f'<div class="brand"><img src="{SYMBOL}" alt="">'
+            '<div><b>DealScout</b><span>Buyer research, scored by AI and decided by you</span></div></div>')
     if runs:
         ids = [r[0] for r in runs]
         labels = {r[0]: f"Run {r[0]}: {r[2]}, {r[4]} to review" for r in runs}

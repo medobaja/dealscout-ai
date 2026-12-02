@@ -1,3 +1,8 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/brand/symbol-on-dark.svg">
+  <img src="docs/brand/symbol-on-light.svg" width="72" height="72" alt="DealScout logo">
+</picture>
+
 # DealScout AI
 
 [![tests](https://github.com/medobaja/dealscout-ai/actions/workflows/tests.yml/badge.svg)](https://github.com/medobaja/dealscout-ai/actions/workflows/tests.yml)
